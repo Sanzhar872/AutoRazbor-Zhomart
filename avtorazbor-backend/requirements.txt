@@ -1,0 +1,19 @@
+# Runtime dependencies for Vercel (mirror of [project.dependencies] in pyproject.toml)
+flask>=3.0
+flask-sqlalchemy>=3.1
+flask-migrate>=4.0
+flask-jwt-extended>=4.6
+flask-limiter>=3.5
+flask-cors>=4.0
+marshmallow>=3.21
+apispec>=6.6
+apispec-webframeworks>=1.1
+pydantic-settings>=2.2
+python-dotenv>=1.0
+argon2-cffi>=23.1
+structlog>=24.1
+psycopg2-binary>=2.9
+sqlalchemy>=2.0
+alembic>=1.13
+python-slugify>=8.0
+cloudinary>=1.40

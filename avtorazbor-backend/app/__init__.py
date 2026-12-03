@@ -17,6 +17,8 @@ def create_app() -> Flask:
     app.config["SECRET_KEY"] = settings.SECRET_KEY
     app.config["SQLALCHEMY_DATABASE_URI"] = settings.DATABASE_URL
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+    # Serverless Postgres (Neon) drops idle connections: check before use.
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280}
     app.config["JWT_SECRET_KEY"] = settings.JWT_SECRET_KEY
     app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(seconds=settings.JWT_ACCESS_TOKEN_EXPIRES)
     app.config["JWT_REFRESH_TOKEN_EXPIRES"] = timedelta(seconds=settings.JWT_REFRESH_TOKEN_EXPIRES)
