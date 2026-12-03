@@ -2,24 +2,22 @@
 
 import { useState, type FormEvent } from 'react'
 import Link from 'next/link'
-import { Package, TrendingUp, AlertTriangle, Plus, ShoppingCart, TrendingDown, CalendarDays, CalendarRange, Calendar, Trash2, RotateCcw, Search } from 'lucide-react'
-import { formatDistanceToNow } from 'date-fns'
-import { ru } from 'date-fns/locale'
-import { useAdminDashboard, useReturnSale, useDeleteSale } from '@/hooks/useAdmin'
+import { Package, TrendingUp, AlertTriangle, Plus, ShoppingCart, TrendingDown, CalendarDays, CalendarRange, Calendar, Search, LockKeyhole } from 'lucide-react'
+import { useAdminDashboard } from '@/hooks/useAdmin'
+import { useTrackerSummary, useTrackerLogin } from '@/hooks/useTracker'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { ROUTES } from '@/constants/routes'
 import { formatPrice } from '@/lib/formatPrice'
 import { adminApi } from '@/api/admin.api'
-import type { SaleRecord } from '@/api/admin.api'
 import { trackerApi, isTrackerUnauthorized, getTrackerError, trackerCarLabel } from '@/api/tracker.api'
 import type { TrackerSale, TrackerReturn } from '@/api/tracker.api'
 import type { ElementType } from 'react'
 
 export function DashboardPageClient() {
   const { data, isLoading } = useAdminDashboard()
-
-
-
+  const tracker = useTrackerSummary()
+  const t = tracker.data
+  const trackerLoading = tracker.isLoading
 
   return (
     <>
@@ -48,53 +46,64 @@ export function DashboardPageClient() {
           </div>
         </div>
 
-        {/* Stats grid */}
+        {tracker.needLogin && <TrackerLoginCard />}
+        {tracker.isError && !tracker.needLogin && (
+          <p className="text-sm text-danger">
+            Трекер продаж не ответил: {getTrackerError(tracker.error)}{' '}
+            <button onClick={() => tracker.refetch()} className="underline">Повторить</button>
+          </p>
+        )}
+
+        {/* Stats grid: stock numbers from the site, sales numbers from the tracker */}
         <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
           {isLoading
-            ? Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-lg" />)
+            ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-lg" />)
             : (
               <>
                 <StatCard icon={Package}      label="Всего позиций"  value={data?.total_parts ?? 0}    color="text-accent" />
                 <StatCard icon={TrendingUp}   label="Активных"       value={data?.active_parts ?? 0}   color="text-success" />
                 <StatCard icon={AlertTriangle} label="Дефицит < 5 шт" value={data?.low_stock_parts ?? 0} color="text-warning" />
                 <StatCard icon={Plus}         label="Добавлено сегодня" value={data?.added_today ?? 0} color="text-text-secondary" />
-                <StatCard icon={ShoppingCart} label="Продано сегодня" value={data?.sold_today ?? 0}    color="text-success" suffix="шт" />
-                <StatCard icon={TrendingDown} label="Всего продаж"   value={data?.sold_total ?? 0}     color="text-text-muted" suffix="шт" />
+              </>
+            )}
+          {trackerLoading
+            ? Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-lg" />)
+            : (
+              <>
+                <StatCard icon={ShoppingCart} label="Продано сегодня" value={t?.soldToday ?? 0} color="text-success" suffix="шт" />
+                <StatCard icon={TrendingDown} label="Всего продаж"   value={t?.soldTotal ?? 0} color="text-text-muted" suffix="шт" />
               </>
             )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Recent sales */}
-          <div className="flex flex-col gap-3">
-            <div className="bg-bg-surface border border-border rounded-lg overflow-hidden">
-              <div className="flex items-center justify-between px-5 py-3 border-b border-border">
-                <p className="font-medium text-text-primary text-sm flex items-center gap-2">
-                  <ShoppingCart size={15} className="text-success" />
-                  Последние продажи
-                </p>
-                <Link href={ROUTES.ADMIN_STOCK} className="text-xs text-accent hover:underline">
-                  Склад →
-                </Link>
-              </div>
-              {isLoading ? (
-                <div className="p-4 flex flex-col gap-2">
-                  {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10" />)}
-                </div>
-              ) : !data?.recent_sales?.length ? (
-                <p className="text-center text-text-muted text-sm py-8">Продаж ещё не было</p>
-              ) : (
-                <div className="divide-y divide-border">
-                  {data?.recent_sales.filter(s => !s.is_return).map((sale) => (
-                    <SaleRow key={sale.id} sale={sale} />
-                  ))}
-                </div>
-              )}
+          {/* Recent sales from the tracker */}
+          <div className="bg-bg-surface border border-border rounded-lg overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3 border-b border-border">
+              <p className="font-medium text-text-primary text-sm flex items-center gap-2">
+                <ShoppingCart size={15} className="text-success" />
+                Последние продажи
+              </p>
+              <span className="text-xs text-text-muted">трекер продаж</span>
             </div>
-
+            {trackerLoading ? (
+              <div className="p-4 flex flex-col gap-2">
+                {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10" />)}
+              </div>
+            ) : !t?.recentSales.length ? (
+              <p className="text-center text-text-muted text-sm py-8">
+                {tracker.needLogin ? 'Войдите в трекер продаж' : 'Продаж ещё не было'}
+              </p>
+            ) : (
+              <div className="divide-y divide-border">
+                {t.recentSales.map((sale) => (
+                  <TrackerSaleRow key={sale.id} sale={sale} />
+                ))}
+              </div>
+            )}
           </div>
 
-          {/* Top favorites */}
+          {/* Top favorites (site data) */}
           <div className="bg-bg-surface border border-border rounded-lg overflow-hidden">
             <div className="px-5 py-3 border-b border-border">
               <p className="font-medium text-text-primary text-sm">Топ-5 в избранном</p>
@@ -121,33 +130,82 @@ export function DashboardPageClient() {
 
         {/* Revenue by period */}
         <div className="bg-bg-surface border border-border rounded-lg overflow-hidden">
-          <div className="px-5 py-3 border-b border-border">
+          <div className="px-5 py-3 border-b border-border flex items-center justify-between gap-3">
             <p className="font-medium text-text-primary text-sm flex items-center gap-2">
               <TrendingUp size={15} className="text-success" />
               Выручка по периодам
             </p>
+            <span className="text-xs text-text-muted">продажи минус возвраты</span>
           </div>
-          {isLoading ? (
+          {trackerLoading ? (
             <div className="p-4 grid grid-cols-3 gap-3">
               {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-20 rounded-lg" />)}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border">
-              <RevenueCard icon={CalendarDays}  label="Сегодня"      value={data?.revenue.today ?? 0} />
-              <RevenueCard icon={CalendarRange} label="Эта неделя"   value={data?.revenue.week ?? 0} />
-              <RevenueCard icon={Calendar}      label="Этот месяц"   value={data?.revenue.month ?? 0} />
+              <RevenueCard icon={CalendarDays}  label="Сегодня"      value={t?.revenue.today ?? 0} />
+              <RevenueCard icon={CalendarRange} label="Эта неделя"   value={t?.revenue.week ?? 0} />
+              <RevenueCard icon={Calendar}      label="Этот месяц"   value={t?.revenue.month ?? 0} />
             </div>
           )}
         </div>
 
         {/* Custom period revenue */}
-        <CustomRevenueWidget />
+        <CustomRevenueWidget locked={tracker.needLogin} onUnauthorized={() => tracker.refetch()} />
       </div>
     </>
   )
 }
 
-function CustomRevenueWidget() {
+function TrackerLoginCard() {
+  const [password, setPassword] = useState('')
+  const { mutate, isPending, error } = useTrackerLogin()
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (password) mutate(password, { onSuccess: () => setPassword('') })
+  }
+
+  return (
+    <form onSubmit={submit} className="bg-bg-surface border border-accent/30 rounded-lg p-4 flex flex-wrap items-end gap-3">
+      <div className="flex flex-col gap-1 flex-1 min-w-[220px]">
+        <label className="text-xs text-text-muted font-medium flex items-center gap-1.5">
+          <LockKeyhole size={13} /> Продажи и выручка берутся из трекера продаж — введите его пароль
+        </label>
+        <input type="password" value={password} onChange={e => setPassword(e.target.value)}
+          autoComplete="current-password" placeholder="Пароль трекера"
+          className="px-3 py-2 text-sm bg-bg-input border border-border rounded-md text-text-primary focus:outline-none focus:border-border-focus transition-colors" />
+      </div>
+      <button type="submit" disabled={isPending || !password}
+        className="px-5 py-2 bg-accent hover:bg-accent-hover text-white text-sm font-medium rounded-md transition-colors disabled:opacity-50">
+        {isPending ? 'Вхожу...' : 'Войти'}
+      </button>
+      {error && <p className="w-full text-sm text-danger">{getTrackerError(error)}</p>}
+    </form>
+  )
+}
+
+function TrackerSaleRow({ sale }: { sale: TrackerSale }) {
+  return (
+    <div className="flex items-center gap-3 px-5 py-2.5 hover:bg-bg-elevated/40 transition-colors">
+      <div className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center bg-success/10">
+        <ShoppingCart size={13} className="text-success" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-sm text-text-primary truncate">{sale.part}</p>
+        <p className="text-xs text-text-muted truncate">{trackerCarLabel(sale)}</p>
+      </div>
+      <div className="flex-shrink-0 text-right">
+        <p className="text-sm font-bold text-success">+{formatPrice(sale.price)}</p>
+        <p className="text-xs text-text-muted">
+          {new Date(sale.sold_date).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function CustomRevenueWidget({ locked, onUnauthorized }: { locked: boolean; onUnauthorized: () => void }) {
   const today = new Date().toLocaleDateString('en-CA')
   const [dateFrom, setDateFrom] = useState(today)
   const [dateTo, setDateTo]     = useState(today)
@@ -157,8 +215,6 @@ function CustomRevenueWidget() {
   const [returnsSum, setReturnsSum] = useState(0)
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState('')
-  const [needLogin, setNeedLogin] = useState(false)
-  const [password, setPassword] = useState('')
 
   const calculate = async () => {
     if (!dateFrom || !dateTo) return
@@ -170,29 +226,12 @@ function CustomRevenueWidget() {
       ])
       setSales(s.items); setSalesSum(s.sum)
       setReturns(r.items); setReturnsSum(r.sum)
-      setNeedLogin(false)
     } catch (err) {
-      if (isTrackerUnauthorized(err)) setNeedLogin(true)
+      if (isTrackerUnauthorized(err)) onUnauthorized()
       else setError(getTrackerError(err))
     } finally {
       setLoading(false)
     }
-  }
-
-  const login = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!password) return
-    setLoading(true); setError('')
-    try {
-      await trackerApi.login(password)
-      setPassword('')
-      setNeedLogin(false)
-    } catch (err) {
-      setError(getTrackerError(err))
-      setLoading(false)
-      return
-    }
-    await calculate()
   }
 
   const hasData = sales !== null
@@ -210,19 +249,8 @@ function CustomRevenueWidget() {
       </div>
 
       <div className="p-5 flex flex-col gap-5">
-        {needLogin ? (
-          <form onSubmit={login} className="flex flex-wrap items-end gap-3">
-            <div className="flex flex-col gap-1">
-              <label className="text-xs text-text-muted font-medium">Пароль трекера продаж</label>
-              <input type="password" value={password} onChange={e => setPassword(e.target.value)}
-                autoComplete="current-password" autoFocus
-                className="px-3 py-2 text-sm bg-bg-input border border-border rounded-md text-text-primary focus:outline-none focus:border-border-focus transition-colors" />
-            </div>
-            <button type="submit" disabled={loading || !password}
-              className="flex items-center gap-2 px-5 py-2 bg-accent hover:bg-accent-hover text-white text-sm font-medium rounded-md transition-colors disabled:opacity-50">
-              {loading ? 'Вхожу...' : 'Войти'}
-            </button>
-          </form>
+        {locked ? (
+          <p className="text-sm text-text-muted">Войдите в трекер продаж выше, чтобы построить отчёт.</p>
         ) : (
           /* Date picker */
           <div className="flex flex-wrap items-end gap-3">
@@ -243,12 +271,12 @@ function CustomRevenueWidget() {
           </div>
         )}
 
-        {loading && !needLogin && (
+        {loading && (
           <p className="text-xs text-text-muted">Если сервер отчётов спал, первый ответ может занять до минуты…</p>
         )}
         {error && <p className="text-sm text-danger">{error}</p>}
 
-        {hasData && !needLogin && (
+        {hasData && !locked && (
           <>
             {/* Summary cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -352,54 +380,3 @@ function RevenueCard({ icon: Icon, label, value }: { icon: ElementType; label: s
     </div>
   )
 }
-
-function SaleRow({ sale }: { sale: SaleRecord }) {
-  const { mutate: returnSale, isPending: isReturning } = useReturnSale()
-  const { mutate: deleteSale, isPending: isDeleting } = useDeleteSale()
-  const isPending = isReturning || isDeleting
-  const timeAgo = sale.sold_at
-    ? formatDistanceToNow(new Date(sale.sold_at), { addSuffix: true, locale: ru })
-    : ''
-  const isReturn = sale.is_return
-
-  return (
-    <div className="flex items-center gap-3 px-5 py-2.5 hover:bg-bg-elevated/40 transition-colors group">
-      <div className={`flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center ${isReturn ? 'bg-warning/10' : 'bg-success/10'}`}>
-        {isReturn ? <RotateCcw size={13} className="text-warning" /> : <ShoppingCart size={13} className="text-success" />}
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="text-sm text-text-primary truncate">{sale.title}</p>
-        <p className="text-xs text-text-muted truncate">
-          {isReturn ? 'Возврат' : 'Продано'}{sale.comment ? ` · ${sale.comment}` : ''}
-        </p>
-      </div>
-      <div className="flex-shrink-0 text-right">
-        <p className={`text-sm font-bold ${isReturn ? 'text-warning' : 'text-success'}`}>
-          {isReturn ? `-${formatPrice(Math.abs(sale.profit))}` : `+${formatPrice(sale.profit)}`}
-        </p>
-        <p className="text-xs text-text-muted">{sale.delta} шт · {timeAgo}</p>
-      </div>
-      {!isReturn && (
-        <div className="flex-shrink-0 opacity-0 group-hover:opacity-100 flex gap-1 transition-all">
-          <button
-            onClick={() => returnSale(sale.id)}
-            disabled={isPending}
-            title="Вернуть товар на склад"
-            className="w-7 h-7 flex items-center justify-center rounded-md text-text-muted hover:text-warning hover:bg-warning/10 transition-all disabled:opacity-40"
-          >
-            <RotateCcw size={13} />
-          </button>
-          <button
-            onClick={() => { if (confirm('Удалить запись? Склад восстановится.')) deleteSale(sale.id) }}
-            disabled={isPending}
-            title="Удалить (ошибочная запись)"
-            className="w-7 h-7 flex items-center justify-center rounded-md text-text-muted hover:text-danger hover:bg-danger/10 transition-all disabled:opacity-40"
-          >
-            <Trash2 size={14} />
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-

@@ -57,6 +57,12 @@ export const trackerApi = {
   getSales: (from: string, to: string) => listAll<TrackerSale>('/sales', from, to),
 
   getReturns: (from: string, to: string) => listAll<TrackerReturn>('/returns', from, to),
+
+  /** Newest sales (no period) plus the all-time count of sales. */
+  getRecentSales: (limit: number) =>
+    tracker
+      .get<ListResponse<TrackerSale>>('/sales', { params: { limit } })
+      .then((r) => r.data),
 }
 
 export function isTrackerUnauthorized(error: unknown): boolean {
