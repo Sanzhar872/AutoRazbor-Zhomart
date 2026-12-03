@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { Package, TrendingUp, AlertTriangle, Plus, ShoppingCart, TrendingDown, CalendarDays, CalendarRange, Calendar, Trash2, RotateCcw, Search } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
@@ -11,6 +11,8 @@ import { ROUTES } from '@/constants/routes'
 import { formatPrice } from '@/lib/formatPrice'
 import { adminApi } from '@/api/admin.api'
 import type { SaleRecord } from '@/api/admin.api'
+import { trackerApi, isTrackerUnauthorized, getTrackerError, trackerCarLabel } from '@/api/tracker.api'
+import type { TrackerSale, TrackerReturn } from '@/api/tracker.api'
 import type { ElementType } from 'react'
 
 export function DashboardPageClient() {
@@ -145,181 +147,185 @@ export function DashboardPageClient() {
   )
 }
 
-interface RevenueResult {
-  revenue: number
-  sales_total: number; sales_count: number; sales_qty: number
-  returns_total: number; returns_count: number; returns_qty: number
-}
-interface SaleItem {
-  id: string; title: string; qty: number; price_kzt: number; total_kzt: number
-  comment: string; created_at: string | null; returned_at: string | null
-}
-
 function CustomRevenueWidget() {
   const today = new Date().toLocaleDateString('en-CA')
   const [dateFrom, setDateFrom] = useState(today)
   const [dateTo, setDateTo]     = useState(today)
-  const [result, setResult]     = useState<RevenueResult | null>(null)
-  const [sales, setSales]       = useState<SaleItem[]>([])
-  const [returns, setReturns]   = useState<SaleItem[]>([])
+  const [sales, setSales]       = useState<TrackerSale[] | null>(null)
+  const [returns, setReturns]   = useState<TrackerReturn[]>([])
+  const [salesSum, setSalesSum] = useState(0)
+  const [returnsSum, setReturnsSum] = useState(0)
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState('')
-  const { mutate: returnSale }  = useReturnSale()
+  const [needLogin, setNeedLogin] = useState(false)
+  const [password, setPassword] = useState('')
 
   const calculate = async () => {
     if (!dateFrom || !dateTo) return
     setLoading(true); setError('')
     try {
-      const [rev, salesData, returnsData] = await Promise.all([
-        adminApi.getRevenue(dateFrom, dateTo),
-        adminApi.getSales({ date_from: dateFrom, date_to: dateTo, per_page: 100 }),
-        adminApi.getSales({ status: 'returned', date_from: dateFrom, date_to: dateTo, per_page: 100 }),
+      const [s, r] = await Promise.all([
+        trackerApi.getSales(dateFrom, dateTo),
+        trackerApi.getReturns(dateFrom, dateTo),
       ])
-      setResult(rev)
-      setSales(salesData.items ?? [])
-      setReturns(returnsData.items ?? [])
-    } catch {
-      setError('Ошибка при загрузке данных')
+      setSales(s.items); setSalesSum(s.sum)
+      setReturns(r.items); setReturnsSum(r.sum)
+      setNeedLogin(false)
+    } catch (err) {
+      if (isTrackerUnauthorized(err)) setNeedLogin(true)
+      else setError(getTrackerError(err))
     } finally {
       setLoading(false)
     }
   }
 
-  const hasData = result !== null
+  const login = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!password) return
+    setLoading(true); setError('')
+    try {
+      await trackerApi.login(password)
+      setPassword('')
+      setNeedLogin(false)
+    } catch (err) {
+      setError(getTrackerError(err))
+      setLoading(false)
+      return
+    }
+    await calculate()
+  }
+
+  const hasData = sales !== null
+  const revenue = salesSum - returnsSum
 
   return (
     <div className="bg-bg-surface border border-border rounded-lg overflow-hidden">
       {/* Header */}
-      <div className="px-5 py-3 border-b border-border">
+      <div className="px-5 py-3 border-b border-border flex items-center justify-between gap-3">
         <p className="font-medium text-text-primary text-sm flex items-center gap-2">
           <Search size={15} className="text-accent" />
           Отчёт за период
         </p>
+        <span className="text-xs text-text-muted">данные трекера продаж</span>
       </div>
 
       <div className="p-5 flex flex-col gap-5">
-        {/* Date picker */}
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-text-muted font-medium">С</label>
-            <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
-              className="px-3 py-2 text-sm bg-bg-input border border-border rounded-md text-text-primary focus:outline-none focus:border-border-focus transition-colors" />
+        {needLogin ? (
+          <form onSubmit={login} className="flex flex-wrap items-end gap-3">
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-text-muted font-medium">Пароль трекера продаж</label>
+              <input type="password" value={password} onChange={e => setPassword(e.target.value)}
+                autoComplete="current-password" autoFocus
+                className="px-3 py-2 text-sm bg-bg-input border border-border rounded-md text-text-primary focus:outline-none focus:border-border-focus transition-colors" />
+            </div>
+            <button type="submit" disabled={loading || !password}
+              className="flex items-center gap-2 px-5 py-2 bg-accent hover:bg-accent-hover text-white text-sm font-medium rounded-md transition-colors disabled:opacity-50">
+              {loading ? 'Вхожу...' : 'Войти'}
+            </button>
+          </form>
+        ) : (
+          /* Date picker */
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-text-muted font-medium">С</label>
+              <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+                className="px-3 py-2 text-sm bg-bg-input border border-border rounded-md text-text-primary focus:outline-none focus:border-border-focus transition-colors" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-text-muted font-medium">По</label>
+              <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+                className="px-3 py-2 text-sm bg-bg-input border border-border rounded-md text-text-primary focus:outline-none focus:border-border-focus transition-colors" />
+            </div>
+            <button onClick={calculate} disabled={loading}
+              className="flex items-center gap-2 px-5 py-2 bg-accent hover:bg-accent-hover text-white text-sm font-medium rounded-md transition-colors disabled:opacity-50">
+              {loading ? 'Считаю...' : 'Посчитать'}
+            </button>
           </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-text-muted font-medium">По</label>
-            <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
-              className="px-3 py-2 text-sm bg-bg-input border border-border rounded-md text-text-primary focus:outline-none focus:border-border-focus transition-colors" />
-          </div>
-          <button onClick={calculate} disabled={loading}
-            className="flex items-center gap-2 px-5 py-2 bg-accent hover:bg-accent-hover text-white text-sm font-medium rounded-md transition-colors disabled:opacity-50">
-            {loading ? 'Считаю...' : 'Посчитать'}
-          </button>
-        </div>
+        )}
 
+        {loading && !needLogin && (
+          <p className="text-xs text-text-muted">Если сервер отчётов спал, первый ответ может занять до минуты…</p>
+        )}
         {error && <p className="text-sm text-danger">{error}</p>}
 
-        {hasData && (
+        {hasData && !needLogin && (
           <>
             {/* Summary cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="bg-success/5 border border-success/30 rounded-xl p-4 flex flex-col gap-1">
                 <p className="text-xs font-medium text-success uppercase tracking-wider">💰 Чистая выручка</p>
                 <p className="text-2xl font-bold text-success">
-                  {result!.revenue >= 0 ? '+' : ''}{formatPrice(result!.revenue)}
+                  {revenue >= 0 ? '+' : ''}{formatPrice(revenue)}
                 </p>
                 <p className="text-xs text-text-muted">{dateFrom} — {dateTo}</p>
               </div>
               <div className="bg-blue-500/5 border border-blue-500/20 rounded-xl p-4 flex flex-col gap-1">
                 <p className="text-xs font-medium text-blue-500 uppercase tracking-wider">📈 Продажи</p>
-                <p className="text-2xl font-bold text-text-primary">{formatPrice(result!.sales_total)}</p>
-                <p className="text-xs text-text-muted">{sales.length} позиций · {result!.sales_qty} шт</p>
+                <p className="text-2xl font-bold text-text-primary">{formatPrice(salesSum)}</p>
+                <p className="text-xs text-text-muted">{sales!.length} шт</p>
               </div>
               <div className="bg-danger/5 border border-danger/20 rounded-xl p-4 flex flex-col gap-1">
                 <p className="text-xs font-medium text-danger uppercase tracking-wider">📉 Возвраты</p>
-                <p className="text-2xl font-bold text-danger">-{formatPrice(result!.returns_total)}</p>
-                <p className="text-xs text-text-muted">{returns.length} позиций · {result!.returns_qty} шт</p>
+                <p className="text-2xl font-bold text-danger">-{formatPrice(returnsSum)}</p>
+                <p className="text-xs text-text-muted">{returns.length} шт</p>
               </div>
             </div>
 
             {/* Lists */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* Sales list */}
-              <div className="border border-border rounded-xl overflow-hidden">
-                <div className="px-4 py-2.5 bg-blue-500/5 border-b border-border flex items-center justify-between">
-                  <span className="text-xs font-semibold text-blue-500 uppercase tracking-wider">Продажи</span>
-                  <span className="text-xs text-text-muted">{sales.length} позиций</span>
-                </div>
-                {sales.length === 0
-                  ? <p className="text-center text-text-muted text-sm py-6">Продаж нет</p>
-                  : (
-                    <div className="divide-y divide-border max-h-72 overflow-y-auto">
-                      {sales.map((s) => (
-                        <div key={s.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-bg-elevated/50 transition-colors group">
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium text-text-primary truncate">{s.title}</p>
-                            <p className="text-xs text-text-muted">
-                              {s.created_at ? new Date(s.created_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}
-                              {s.comment ? ` · ${s.comment}` : ''}
-                            </p>
-                          </div>
-                          <div className="flex-shrink-0 text-right">
-                            <p className="text-sm font-bold text-text-primary">{formatPrice(s.total_kzt)}</p>
-                            <p className="text-xs text-text-muted">{s.qty} шт × {formatPrice(s.price_kzt)}</p>
-                          </div>
-                          <button
-                            onClick={() => { if (confirm(`Вернуть «${s.title}»?`)) returnSale(s.id, { onSuccess: calculate }) }}
-                            title="Вернуть товар"
-                            className="flex-shrink-0 opacity-0 group-hover:opacity-100 w-7 h-7 flex items-center justify-center rounded-md text-text-muted hover:text-warning hover:bg-warning/10 transition-all"
-                          >
-                            <RotateCcw size={13} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                {sales.length > 0 && (
-                  <div className="px-4 py-2.5 bg-bg-elevated border-t border-border flex items-center justify-between">
-                    <span className="text-xs text-text-muted font-medium">Итого</span>
-                    <span className="text-sm font-bold text-blue-500">{formatPrice(result!.sales_total)}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Returns list */}
-              <div className="border border-border rounded-xl overflow-hidden">
-                <div className="px-4 py-2.5 bg-danger/5 border-b border-border flex items-center justify-between">
-                  <span className="text-xs font-semibold text-danger uppercase tracking-wider">Возвраты</span>
-                  <span className="text-xs text-text-muted">{returns.length} позиций</span>
-                </div>
-                {returns.length === 0
-                  ? <p className="text-center text-text-muted text-sm py-6">Возвратов нет</p>
-                  : (
-                    <div className="divide-y divide-border max-h-72 overflow-y-auto">
-                      {returns.map((s) => (
-                        <div key={s.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-bg-elevated/50 transition-colors">
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium text-text-primary truncate">{s.title}</p>
-                            {s.comment && <p className="text-xs text-text-muted truncate">{s.comment}</p>}
-                          </div>
-                          <div className="flex-shrink-0 text-right">
-                            <p className="text-sm font-bold text-danger">-{formatPrice(s.total_kzt)}</p>
-                            <p className="text-xs text-text-muted">{s.qty} шт × {formatPrice(s.price_kzt)}</p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                {returns.length > 0 && (
-                  <div className="px-4 py-2.5 bg-bg-elevated border-t border-border flex items-center justify-between">
-                    <span className="text-xs text-text-muted font-medium">Итого</span>
-                    <span className="text-sm font-bold text-danger">-{formatPrice(result!.returns_total)}</span>
-                  </div>
-                )}
-              </div>
+              <TrackerList
+                title="Продажи" tone="text-blue-500" headerBg="bg-blue-500/5" empty="Продаж нет"
+                items={sales!} total={salesSum} sign=""
+                dateOf={(s) => s.sold_date}
+              />
+              <TrackerList
+                title="Возвраты" tone="text-danger" headerBg="bg-danger/5" empty="Возвратов нет"
+                items={returns} total={returnsSum} sign="-"
+                dateOf={(r) => (r as TrackerReturn).returned_date}
+              />
             </div>
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+function TrackerList({ title, tone, headerBg, empty, items, total, sign, dateOf }: {
+  title: string; tone: string; headerBg: string; empty: string
+  items: TrackerSale[]; total: number; sign: string; dateOf: (item: TrackerSale) => string
+}) {
+  return (
+    <div className="border border-border rounded-xl overflow-hidden">
+      <div className={`px-4 py-2.5 ${headerBg} border-b border-border flex items-center justify-between`}>
+        <span className={`text-xs font-semibold ${tone} uppercase tracking-wider`}>{title}</span>
+        <span className="text-xs text-text-muted">{items.length} шт</span>
+      </div>
+      {items.length === 0
+        ? <p className="text-center text-text-muted text-sm py-6">{empty}</p>
+        : (
+          <div className="divide-y divide-border max-h-72 overflow-y-auto">
+            {items.map((s) => (
+              <div key={s.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-bg-elevated/50 transition-colors">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-text-primary truncate">{s.part}</p>
+                  <p className="text-xs text-text-muted truncate">
+                    {trackerCarLabel(s)} · {new Date(dateOf(s)).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}
+                  </p>
+                </div>
+                <p className={`flex-shrink-0 text-sm font-bold ${sign ? 'text-danger' : 'text-text-primary'}`}>
+                  {sign}{formatPrice(s.price)}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      {items.length > 0 && (
+        <div className="px-4 py-2.5 bg-bg-elevated border-t border-border flex items-center justify-between">
+          <span className="text-xs text-text-muted font-medium">Итого</span>
+          <span className={`text-sm font-bold ${tone}`}>{sign}{formatPrice(total)}</span>
+        </div>
+      )}
     </div>
   )
 }
