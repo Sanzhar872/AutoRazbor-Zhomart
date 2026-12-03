@@ -27,7 +27,7 @@ export function DashboardPageClient() {
           <div className="flex items-center gap-2">
             <button
               onClick={async () => {
-                if (!confirm('Удалить ВСЕ товары, продажи и журнал? Это нельзя отменить!')) return
+                if (!confirm('Удалить ВСЕ товары и журнал на сайте? Данные трекера продаж не затрагиваются. Это нельзя отменить!')) return
                 await adminApi.resetAll()
                 window.location.reload()
               }}
